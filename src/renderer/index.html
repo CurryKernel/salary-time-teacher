@@ -152,6 +152,89 @@
         </section>
 
         <section class="group">
+          <h3>学期课表</h3>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">学年</span>
+              <span class="input-box"><input id="semesterYear" type="number" min="2000" max="2100" step="1" inputmode="numeric" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">学期</span>
+              <select class="mode-select" id="semesterTerm">
+                <option value="1">第一学期</option>
+                <option value="2">第二学期</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">开学日期</span>
+              <span class="input-box"><input id="semesterStart" type="date" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">结束日期</span>
+              <span class="input-box"><input id="semesterEnd" type="date" autocomplete="off"></span>
+            </label>
+          </div>
+
+          <div class="week-grid" id="semesterWeekGrid">
+            <div class="week-grid-head"><span></span><span>上午节数</span><span>下午节数</span></div>
+            <div class="week-grid-row"><span>周一</span><span class="input-box"><input id="week1Morning" type="number" min="0" max="20" step="1" inputmode="numeric"></span><span class="input-box"><input id="week1Afternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span></div>
+            <div class="week-grid-row"><span>周二</span><span class="input-box"><input id="week2Morning" type="number" min="0" max="20" step="1" inputmode="numeric"></span><span class="input-box"><input id="week2Afternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span></div>
+            <div class="week-grid-row"><span>周三</span><span class="input-box"><input id="week3Morning" type="number" min="0" max="20" step="1" inputmode="numeric"></span><span class="input-box"><input id="week3Afternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span></div>
+            <div class="week-grid-row"><span>周四</span><span class="input-box"><input id="week4Morning" type="number" min="0" max="20" step="1" inputmode="numeric"></span><span class="input-box"><input id="week4Afternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span></div>
+            <div class="week-grid-row"><span>周五</span><span class="input-box"><input id="week5Morning" type="number" min="0" max="20" step="1" inputmode="numeric"></span><span class="input-box"><input id="week5Afternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span></div>
+          </div>
+
+          <div class="inline-actions">
+            <button type="button" class="btn primary" id="semesterSaveBtn">保存学期课表</button>
+            <button type="button" class="btn ghost" id="semesterImportBtn">导入课表文件</button>
+            <input type="file" id="semesterFileInput" accept=".json,.csv,.txt" hidden>
+          </div>
+          <p class="hint overtime-error" id="semesterError" hidden></p>
+          <ul class="raise-list" id="semesterList"></ul>
+          <p class="hint">保存后，学期范围内按周一至周五的课表计算课时费；上午 / 下午各自使用「课时绩效」中的系数。学期外不计课时费。支持导入 JSON 或 CSV：CSV 每行格式为 <b>周一,上午节数,下午节数</b>，学年 / 学期 / 起止日期使用上方表单。</p>
+        </section>
+
+        <section class="group">
+          <h3>临时调课</h3>
+          <div class="grid2">
+            <label class="field">
+              <span class="field-label">本周任意一天</span>
+              <span class="input-box"><input id="overrideDate" type="date" autocomplete="off"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">调课范围</span>
+              <select class="mode-select" id="overrideDay">
+                <option value="">整周（周一至周五）</option>
+                <option value="1">周一</option>
+                <option value="2">周二</option>
+                <option value="3">周三</option>
+                <option value="4">周四</option>
+                <option value="5">周五</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">上午节数</span>
+              <span class="input-box"><input id="overrideMorning" type="number" min="0" max="20" step="1" inputmode="numeric"></span>
+            </label>
+            <label class="field">
+              <span class="field-label">下午节数</span>
+              <span class="input-box"><input id="overrideAfternoon" type="number" min="0" max="20" step="1" inputmode="numeric"></span>
+            </label>
+          </div>
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">同时影响下周</span>
+              <span class="switch-hint">不勾选则只影响所选这一周</span>
+            </span>
+            <input type="checkbox" class="switch" id="overrideNextWeek">
+          </label>
+          <button type="button" class="btn primary" id="overrideAddBtn">保存临时调课</button>
+          <p class="hint overtime-error" id="overrideError" hidden></p>
+          <ul class="raise-list" id="overrideList"></ul>
+          <p class="hint">临时调课只影响所选周或所选天，不会改动学期课表；勾选「同时影响下周」后，下周同一范围也按本次节数计算，之后自动恢复学期课表。</p>
+        </section>
+
+        <section class="group">
           <h3>工作时间</h3>
           <div class="grid2">
             <label class="field">
@@ -184,6 +267,22 @@
             <span class="switch-copy"><span class="switch-title">开机自启动</span></span>
             <input type="checkbox" class="switch" id="openAtLogin">
           </label>
+          <div class="field-row">
+            <span class="field-label">当前版本 <em id="currentVersion"></em></span>
+            <button type="button" class="btn mini ghost" id="updateCheckBtn">检查更新</button>
+          </div>
+          <label class="switch-row">
+            <span class="switch-copy"><span class="switch-title">每天自动检查更新</span></span>
+            <input type="checkbox" class="switch" id="autoUpdateCheck">
+          </label>
+          <label class="switch-row">
+            <span class="switch-copy">
+              <span class="switch-title">静默自动安装更新</span>
+              <span class="switch-hint">发现 GitCode 新代码或新版本后自动更新并重启</span>
+            </span>
+            <input type="checkbox" class="switch" id="autoInstallUpdates">
+          </label>
+          <p class="hint" id="updateStatus">启动后会自动检查 GitCode 上的代码和版本。</p>
         </section>
 
         <section class="preview">
@@ -204,6 +303,7 @@
 
   <script src="../shared/defaults.js"></script>
   <script src="../shared/calc.js"></script>
+  <script src="../shared/schedule.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

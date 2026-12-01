@@ -19,6 +19,210 @@
     return Math.min(max, Math.max(min, toNumber(value, fallback)));
   }
 
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function formatDateKey(date) {
+    return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+  }
+
+  function parseDateKey(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    const date = new Date(year, month, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) {
+      return null;
+    }
+    return date;
+  }
+
+  function addDays(date, days) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  }
+
+  function startOfWeekMonday(date) {
+    const day = date.getDay();
+    const offset = day === 0 ? 6 : day - 1;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset);
+  }
+
+  function normalizeClassCount(value, fallback) {
+    return Math.floor(clamp(value, 0, 20, fallback));
+  }
+
+  /** 学期课表：按学年 + 学期去重，保留有效日期和周一至周五节数 */
+  function normalizeSemesters(input) {
+    if (!Array.isArray(input)) return [];
+    const byTerm = new Map();
+    for (const item of input) {
+      if (!item || typeof item !== 'object') continue;
+      const year = Number(item.year);
+      const term = Number(item.term) === 2 ? 2 : 1;
+      const start = parseDateKey(item.startDate);
+      const end = parseDateKey(item.endDate);
+      if (!Number.isInteger(year) || year < 2000 || year > 2100 ||
+          !start || !end || start > end) continue;
+      const week = {};
+      for (let weekday = 1; weekday <= 5; weekday++) {
+        const source = item.week && item.week[weekday] ? item.week[weekday] : {};
+        week[weekday] = {
+          morning: normalizeClassCount(source.morning, 0),
+          afternoon: normalizeClassCount(source.afternoon, 0)
+        };
+      }
+      const key = year + '-' + term;
+      byTerm.set(key, {
+        id: typeof item.id === 'string' && item.id ? item.id : key,
+        year,
+        term,
+        startDate: formatDateKey(start),
+        endDate: formatDateKey(end),
+        week
+      });
+    }
+    return Array.from(byTerm.values())
+      .sort((a, b) => (a.year - b.year) || (a.term - b.term));
+  }
+
+  /** 临时调课：weekStart 统一归一化到周一 */
+  function normalizeWeekOverrides(input) {
+    if (!Array.isArray(input)) return [];
+    const list = [];
+    for (let index = 0; index < input.length; index++) {
+      const item = input[index];
+      if (!item || typeof item !== 'object') continue;
+      const date = parseDateKey(item.weekStart);
+      if (!date) continue;
+      const weekStart = formatDateKey(startOfWeekMonday(date));
+      const dayValue = item.day == null || item.day === '' ? NaN : Number(item.day);
+      const day = Number.isInteger(dayValue) && dayValue >= 0 && dayValue <= 6
+        ? dayValue
+        : null;
+      list.push({
+        id: typeof item.id === 'string' && item.id ? item.id : 'override-' + index,
+        weekStart,
+        day,
+        morning: normalizeClassCount(item.morning, 0),
+        afternoon: normalizeClassCount(item.afternoon, 0),
+        applyNextWeek: !!item.applyNextWeek
+      });
+    }
+    return list.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0));
+  }
+
+  function semesterForDate(date, settings) {
+    const s = normalizeSettings(settings);
+    const key = formatDateKey(date);
+    let hit = null;
+    for (const semester of s.semesters) {
+      if (key >= semester.startDate && key <= semester.endDate) hit = semester;
+    }
+    return hit;
+  }
+
+  function findWeekOverride(date, settings) {
+    const s = normalizeSettings(settings);
+    if (s.weekOverrides.length === 0) return null;
+    const currentMonday = formatDateKey(startOfWeekMonday(date));
+    const previousMonday = formatDateKey(addDays(startOfWeekMonday(date), -7));
+    const weekday = date.getDay();
+    const candidates = [];
+    for (const override of s.weekOverrides) {
+      const sameWeek = override.weekStart === currentMonday;
+      const nextWeekEffect = override.applyNextWeek && override.weekStart === previousMonday;
+      if (!sameWeek && !nextWeekEffect) continue;
+      if (override.day != null && override.day !== weekday) continue;
+      candidates.push({
+        override,
+        distance: sameWeek ? 0 : 1,
+        specific: override.day == null ? 0 : 1
+      });
+    }
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => (a.distance - b.distance) || (a.specific - b.specific));
+    return candidates[candidates.length - 1].override;
+  }
+
+  /** 某天实际节数：学期课表 → 临时调课覆盖；没有学期时回退到全局默认节数 */
+  function classCountsForDate(date, settings) {
+    const s = normalizeSettings(settings);
+    if (dayType(date) === 'rest') {
+      return {
+        morning: 0,
+        afternoon: 0,
+        total: 0,
+        source: 'rest',
+        semester: null,
+        override: null
+      };
+    }
+    const semester = semesterForDate(date, s);
+    let morning;
+    let afternoon;
+    let source;
+    if (s.semesters.length > 0) {
+      if (semester) {
+        const week = semester.week[date.getDay()] || { morning: 0, afternoon: 0 };
+        morning = week.morning;
+        afternoon = week.afternoon;
+        source = 'semester';
+      } else {
+        morning = 0;
+        afternoon = 0;
+        source = 'break';
+      }
+    } else {
+      morning = s.morningClasses;
+      afternoon = s.afternoonClasses;
+      source = 'default';
+    }
+    const override = findWeekOverride(date, s);
+    if (override) {
+      morning = override.morning;
+      afternoon = override.afternoon;
+      source = 'override';
+    }
+    return {
+      morning,
+      afternoon,
+      total: morning + afternoon,
+      source,
+      semester,
+      override
+    };
+  }
+
+  function classPayForDate(date, settings) {
+    const s = normalizeSettings(settings);
+    const counts = classCountsForDate(date, s);
+    return (counts.morning * s.morningCoefficient +
+      counts.afternoon * s.afternoonCoefficient) * s.classRate;
+  }
+
+  function classBreakdownForDate(date, settings) {
+    const s = normalizeSettings(settings);
+    const counts = classCountsForDate(date, s);
+    const morningPay = counts.morning * s.morningCoefficient * s.classRate;
+    const afternoonPay = counts.afternoon * s.afternoonCoefficient * s.classRate;
+    return {
+      morningClasses: counts.morning,
+      afternoonClasses: counts.afternoon,
+      totalClasses: counts.total,
+      morningCoefficient: s.morningCoefficient,
+      afternoonCoefficient: s.afternoonCoefficient,
+      morningPay,
+      afternoonPay,
+      totalPay: morningPay + afternoonPay,
+      source: counts.source,
+      semester: counts.semester,
+      override: counts.override
+    };
+  }
+
   function normalizeSettings(settings) {
     const s = Object.assign({}, BASE, settings || {});
     s.baseSalary = clamp(s.baseSalary, 0, 1e9, BASE.baseSalary);
@@ -28,8 +232,12 @@
     s.afternoonClasses = Math.floor(clamp(s.afternoonClasses, 0, 20, BASE.afternoonClasses));
     s.morningCoefficient = clamp(s.morningCoefficient, 0, 5, BASE.morningCoefficient);
     s.afternoonCoefficient = clamp(s.afternoonCoefficient, 0, 5, BASE.afternoonCoefficient);
+    s.semesters = normalizeSemesters(s.semesters);
+    s.weekOverrides = normalizeWeekOverrides(s.weekOverrides);
     s.alwaysOnTop = s.alwaysOnTop !== false;
     s.openAtLogin = !!s.openAtLogin;
+    s.autoUpdateCheck = s.autoUpdateCheck !== false;
+    s.autoInstallUpdates = s.autoInstallUpdates !== false;
     return s;
   }
 
@@ -139,7 +347,7 @@
   function dayAmountForDate(date, settings) {
     const s = normalizeSettings(settings);
     if (dayType(date) === 'rest') return 0;
-    return fixedPayPerDay(s, date.getFullYear(), date.getMonth()) + classPayPerDay(s);
+    return fixedPayPerDay(s, date.getFullYear(), date.getMonth()) + classPayForDate(date, s);
   }
 
   function secondsOfDay(date) {
@@ -215,12 +423,6 @@
     return total;
   }
 
-  function startOfWeekMonday(date) {
-    const day = date.getDay();
-    const offset = day === 0 ? 6 : day - 1;
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset);
-  }
-
   function formatMonthDay(date) {
     return (date.getMonth() + 1) + '/' + date.getDate();
   }
@@ -239,10 +441,10 @@
     const workdays = effectiveWorkdays(s, year, month);
     const autoWorkdays = countWeekdays(year, month);
     const fixedDaily = fixedPayPerDay(s, year, month);
-    const classDaily = classPayPerDay(s);
+    const classes = classBreakdownForDate(date, s);
+    const classDaily = classes.totalPay;
     const dayAmount = fixedDaily + classDaily;
     const todayEarned = dayAmount * fraction;
-    const classes = classBreakdown(s);
     const phase = phaseAt(date, s);
 
     let monthly = 0;
@@ -292,6 +494,20 @@
       afternoonCoefficient: classes.afternoonCoefficient,
       morningPay: classes.morningPay,
       afternoonPay: classes.afternoonPay,
+      classSource: classes.source,
+      isOverride: classes.source === 'override',
+      semesterLabel: classes.semester
+        ? classes.semester.year + ' 第' + (classes.semester.term === 2 ? '二' : '一') + '学期'
+        : '',
+      classSourceLabel: classes.source === 'semester'
+        ? (classes.semester.year + ' 第' + (classes.semester.term === 2 ? '二' : '一') + '学期课表')
+        : classes.source === 'override'
+          ? '临时调课'
+          : classes.source === 'break'
+            ? '学期外 · 不计课时'
+            : classes.source === 'rest'
+              ? '休息日'
+              : '默认节数',
       classRate: s.classRate,
       hourlyRate: period.totalSeconds > 0 ? dayAmount / (period.totalSeconds / 3600) : 0
     };
@@ -309,6 +525,15 @@
     classPayPerDay,
     fixedPayPerDay,
     classBreakdown,
+    classBreakdownForDate,
+    classCountsForDate,
+    classPayForDate,
+    semesterForDate,
+    findWeekOverride,
+    normalizeSemesters,
+    normalizeWeekOverrides,
+    formatDateKey,
+    parseDateKey,
     dayAmountForDate,
     fractionAt,
     phaseAt,

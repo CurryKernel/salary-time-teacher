@@ -40,6 +40,8 @@ ipcMain.handle('settings:reset', () => {
 ipcMain.on('window:set-view', (event, view) => calls.views.push(view));
 ipcMain.on('window:hide', () => { calls.hidden += 1; });
 ipcMain.on('window:quit', () => { calls.quit += 1; });
+ipcMain.handle('update:check', () => ({ current: '1.0.0', latest: '1.0.0', hasUpdate: false }));
+ipcMain.handle('update:install', () => ({ ok: true }));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -90,7 +92,7 @@ async function main() {
     monthTag: document.getElementById('monthTag').textContent,
     settingsHidden: document.getElementById('settingsView').hidden
   })`);
-  ok('默认每天 6 节课', state.mode.includes('6 节/天'), state.mode);
+  ok('默认每天 6 节课', state.mode.includes('今日 6 节'), state.mode);
   ok('主界面默认可见', state.settingsHidden === true);
   ok('今日金额已渲染', /^[\d,]+\.\d{2}$/.test(state.amount), state.amount);
   ok('本月累计已渲染', /^¥[\d,]+\.\d{2}$/.test(state.monthly), state.monthly);
@@ -119,7 +121,7 @@ async function main() {
   ok('默认课时费 6 节 × 35', state.classPay === '¥' + money(defaultClass), state.classPay);
   ok('日合计 = 固定日薪 + 课时费', state.day === '¥' + money(defaultDay), state.day);
   ok('本月预计包含全部课时费', state.month === '¥' + money(defaultMonth), state.month);
-  ok('课时提示显示 6 节', state.hint.includes('每天 6 节课'), state.hint);
+  ok('课时提示显示 6 节', state.hint.includes('6 节课'), state.hint);
   ok('开发/启动器模式隐藏开机自启', state.autoRowHidden === true);
 
   // 上午系数改为 0.9
@@ -154,8 +156,8 @@ async function main() {
     mode: document.getElementById('modeChip').textContent
   })`);
   ok('自定义节数参与课时费计算', state.classPay === '¥' + money(customClass), state.classPay);
-  ok('课时提示显示每天 7 节', state.hint.includes('每天 7 节课'), state.hint);
-  ok('主界面同步每天节数', state.mode.includes('7 节/天'), state.mode);
+  ok('课时提示显示每天 7 节', state.hint.includes('7 节课'), state.hint);
+  ok('主界面同步每天节数', state.mode.includes('今日 7 节'), state.mode);
 
   // 课时单价改为 40
   await run(`(() => {
@@ -241,9 +243,88 @@ async function main() {
   ok('恢复默认课时单价 35', state.rate === '35', state.rate);
   ok('恢复默认上午 3 节', state.morning === '3', state.morning);
   ok('恢复默认系数 1', state.coefficient === '1', state.coefficient);
-  ok('恢复默认后每天 6 节', state.mode.includes('6 节/天'), state.mode);
+  ok('恢复默认后每天 6 节', state.mode.includes('今日 6 节'), state.mode);
   ok('恢复默认后固定日薪正确', state.fixed === '¥' + money(defaultFixed), state.fixed);
   ok('恢复默认后课时费正确', state.classPay === '¥' + money(defaultClass), state.classPay);
+
+
+  // 学期课表
+  const monthStart = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-01';
+  const monthEndDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const monthEnd = monthEndDate.getFullYear() + '-' +
+    String(monthEndDate.getMonth() + 1).padStart(2, '0') + '-' +
+    String(monthEndDate.getDate()).padStart(2, '0');
+  const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') +
+    '-' + String(now.getDate()).padStart(2, '0');
+  await run(`(() => {
+    document.getElementById('semesterYear').value = '${now.getFullYear()}';
+    document.getElementById('semesterTerm').value = '1';
+    document.getElementById('semesterStart').value = '${monthStart}';
+    document.getElementById('semesterEnd').value = '${monthEnd}';
+    for (let d = 1; d <= 5; d++) {
+      document.getElementById('week' + d + 'Morning').value = '2';
+      document.getElementById('week' + d + 'Afternoon').value = '2';
+    }
+    document.getElementById('semesterSaveBtn').click();
+  })()`);
+  await sleep(800);
+  const weekday = now.getDay() >= 1 && now.getDay() <= 5;
+  const semesterClass = weekday ? 4 * 35 : 0;
+  state = await run(`({
+    count: document.querySelectorAll('#semesterList .schedule-item').length,
+    text: document.getElementById('semesterList').textContent,
+    classPay: document.getElementById('previewClass').textContent,
+    mode: document.getElementById('modeChip').textContent
+  })`);
+  ok('保存学期课表', state.count === 1 && state.text.includes('第一学期') &&
+    state.text.includes(monthStart), state.text);
+  ok('学期课表驱动课时费', state.classPay === '¥' + money(semesterClass), state.classPay);
+  ok('主界面显示今日学期课表节数',
+    state.mode.includes('今日 ' + (weekday ? 4 : 0) + ' 节'), state.mode);
+  ok('学期课表已持久化', calls.saves.some((p) => Array.isArray(p.semesters) &&
+    p.semesters.length === 1 && p.semesters[0].week[1].morning === 2));
+
+  // 临时调课
+  await run(`(() => {
+    document.getElementById('overrideDate').value = '${todayKey}';
+    document.getElementById('overrideDay').value = '';
+    document.getElementById('overrideMorning').value = '5';
+    document.getElementById('overrideAfternoon').value = '1';
+    document.getElementById('overrideNextWeek').checked = false;
+    document.getElementById('overrideAddBtn').click();
+  })()`);
+  await sleep(800);
+  state = await run(`({
+    count: document.querySelectorAll('#overrideList .schedule-item').length,
+    text: document.getElementById('overrideList').textContent,
+    classPay: document.getElementById('previewClass').textContent
+  })`);
+  const overrideClass = weekday ? 6 * 35 : 0;
+  ok('添加临时调课', state.count === 1 && state.text.includes('整周'), state.text);
+  ok('临时调课优先于学期课表', state.classPay === '¥' + money(overrideClass), state.classPay);
+  ok('临时调课已持久化', calls.saves.some((p) => Array.isArray(p.weekOverrides) &&
+    p.weekOverrides.length === 1 && p.weekOverrides[0].morning === 5));
+
+  await run(`document.querySelector('#overrideList .override-remove').click()`);
+  await sleep(700);
+  state = await run(`({
+    count: document.querySelectorAll('#overrideList .schedule-item').length,
+    classPay: document.getElementById('previewClass').textContent
+  })`);
+  ok('删除临时调课后恢复学期课表',
+    state.count === 0 && state.classPay === '¥' + money(semesterClass),
+    state.count + ' / ' + state.classPay);
+
+  await run(`document.querySelector('#semesterList .semester-remove').click()`);
+  await sleep(700);
+  state = await run(`({
+    count: document.querySelectorAll('#semesterList .schedule-item').length,
+    classPay: document.getElementById('previewClass').textContent
+  })`);
+  ok('删除学期课表后回退默认节数',
+    state.count === 0 && state.classPay === '¥' + money(defaultClass),
+    state.count + ' / ' + state.classPay);
+
 
   window.destroy();
   console.log('\n教师版 UI 冒烟测试通过：' + results.length + ' 项断言');
@@ -253,7 +334,7 @@ async function main() {
 const timeout = setTimeout(() => {
   console.error('UI 冒烟测试超时');
   app.exit(1);
-}, 20000);
+}, 45000);
 timeout.unref();
 
 app.whenReady().then(() => {
