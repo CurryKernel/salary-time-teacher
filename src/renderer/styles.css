@@ -844,3 +844,7 @@ body {
 .btn.primary:hover {
   filter: brightness(1.06);
 }
+
+.btn.full {
+  width: 100%;
+}

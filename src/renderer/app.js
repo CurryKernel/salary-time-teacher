@@ -285,6 +285,19 @@
   function fillSemesterForm(force) {
     if (editingSemesterId) return;
     const now = new Date();
+    const active = Calc.semesterForDate(now, settings);
+    if (active && (force || !ui.semesterStart.value)) {
+      ui.semesterYear.value = String(active.year);
+      ui.semesterTerm.value = String(active.term);
+      ui.semesterStart.value = active.startDate;
+      ui.semesterEnd.value = active.endDate;
+      for (let weekday = 1; weekday <= 5; weekday++) {
+        const week = active.week[weekday] || { morning: 0, afternoon: 0 };
+        ui['week' + weekday + 'Morning'].value = String(week.morning);
+        ui['week' + weekday + 'Afternoon'].value = String(week.afternoon);
+      }
+      return;
+    }
     const defaultTerm = now.getMonth() >= 7 || now.getMonth() === 0 ? 1 : 2;
     const setValue = (input, value) => {
       if (!input) return;
