@@ -138,6 +138,7 @@
 | --- | --- |
 | `salary-time-Setup-1.1.0.exe` | 安装版，可选安装目录，创建「salary-time 教师版」桌面快捷方式 |
 | `salary-time-Portable-1.1.0.exe` | 免安装便携版，双击即用 |
+| `SHA256SUMS-1.1.0.txt` | 安装包 SHA-256 校验和 |
 
 > 程序未做商业代码签名，首次运行 Windows SmartScreen 可能提示「Windows 已保护你的电脑」，点击「更多信息 → 仍要运行」即可。
 
